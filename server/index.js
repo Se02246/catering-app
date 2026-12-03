@@ -49,6 +49,9 @@ import quoteRoutes from './routes/quotes.js';
 import reviewRoutes from './routes/reviews.js';
 import eventRoutes from './routes/events.js';
 import vehicleRoutes from './routes/vehicles.js';
+import { museBotSyncMiddleware } from './utils/museBotSync.js';
+
+app.use(museBotSyncMiddleware);
 
 app.use(['/api/auth', '/auth'], authRoutes);
 app.use(['/api/products', '/products'], productRoutes);
