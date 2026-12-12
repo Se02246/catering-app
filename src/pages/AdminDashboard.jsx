@@ -6,6 +6,7 @@ import SettingsManager from '../components/Admin/SettingsManager';
 import QuoteManager from '../components/Admin/QuoteManager';
 import ReviewManager from '../components/Admin/ReviewManager';
 import EventManager from '../components/Admin/EventManager';
+import AgentKeysManager from '../components/Admin/AgentKeysManager';
 import { 
     Menu, 
     X, 
@@ -15,6 +16,7 @@ import {
     Calendar, 
     Star, 
     Settings, 
+    KeyRound,
     Home, 
     LogOut,
     ChevronRight
@@ -27,6 +29,7 @@ const TABS = [
     { id: 'events', label: 'Eventi', icon: Calendar, description: 'Gestione eventi speciali e buffet' },
     { id: 'reviews', label: 'Recensioni', icon: Star, description: 'Approvazione e gestione recensioni clienti' },
     { id: 'settings', label: 'Impostazioni', icon: Settings, description: 'Configurazione generale del sito' },
+    { id: 'api', label: 'API', icon: KeyRound, description: 'Chiavi API e permessi per agenti esterni' },
 ];
 
 const AdminDashboard = () => {
@@ -328,6 +331,7 @@ const AdminDashboard = () => {
             {activeTab === 'events' && <EventManager />}
             {activeTab === 'reviews' && <ReviewManager />}
             {activeTab === 'settings' && <SettingsManager />}
+            {activeTab === 'api' && <AgentKeysManager />}
 
             {/* Modale di Conferma Logout */}
             {isLogoutModalOpen && (

@@ -14,8 +14,8 @@ const PORT = process.env.PORT || 3000;
 app.use(cors({
   origin: true, // In Coolify, usually we allow all during setup or handle via reverse proxy
   credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key']
 }));
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ limit: '25mb', extended: true }));
@@ -50,6 +50,9 @@ import reviewRoutes from './routes/reviews.js';
 import eventRoutes from './routes/events.js';
 import vehicleRoutes from './routes/vehicles.js';
 import { museBotSyncMiddleware } from './utils/museBotSync.js';
+import { createAgentStore } from './agent/store.js';
+import { createAgentRouter } from './agent/routes.js';
+import { createAgentKeysRouter } from './agent/keys-routes.js';
 
 app.use(museBotSyncMiddleware);
 
@@ -61,6 +64,10 @@ app.use(['/api/quotes', '/quotes'], quoteRoutes);
 app.use(['/api/reviews', '/reviews'], reviewRoutes);
 app.use(['/api/events', '/events'], eventRoutes);
 app.use(['/api/vehicles', '/vehicles'], vehicleRoutes);
+
+const agentStore = createAgentStore(pool);
+app.use('/api/agent', createAgentRouter({ store: agentStore }));
+app.use('/api/agent-keys', createAgentKeysRouter({ store: agentStore }));
 
 
 // Serve static files from the React app

@@ -451,5 +451,42 @@ export const api = {
             throw new Error(error.error || 'Errore nell\'eliminazione del veicolo');
         }
         return res.json();
+    },
+
+    // Agent API Keys
+    getAgentKeys: async () => {
+        const res = await fetch(`${API_URL}/agent-keys`, {
+            headers: getHeaders()
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err?.error?.message || err?.error || 'Errore nel recupero delle chiavi API');
+        }
+        return res.json();
+    },
+
+    createAgentKey: async (payload) => {
+        const res = await fetch(`${API_URL}/agent-keys`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err?.error?.message || err?.error || 'Errore nella creazione della chiave API');
+        }
+        return res.json();
+    },
+
+    revokeAgentKey: async (id) => {
+        const res = await fetch(`${API_URL}/agent-keys/${id}`, {
+            method: 'DELETE',
+            headers: getHeaders()
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err?.error?.message || err?.error || 'Errore nella revoca della chiave API');
+        }
+        return res.json();
     }
 };

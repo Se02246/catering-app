@@ -17,7 +17,7 @@ router.post('/login', async (req, res) => {
             // VERY INSECURE: Plain text comparison for demo purposes as requested
             // If you want to use hashes, use bcrypt.compare(password, user.password_hash)
             if (password === user.password_hash) {
-                res.json({ success: true, token: 'mock-jwt-token-123', user: { username: user.username } });
+                res.json({ success: true, token: process.env.ADMIN_API_TOKEN || 'mock-jwt-token-123', user: { username: user.username } });
             } else {
                 res.status(401).json({ success: false, message: 'Invalid credentials' });
             }
