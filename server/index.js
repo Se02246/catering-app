@@ -53,6 +53,8 @@ import { museBotSyncMiddleware } from './utils/museBotSync.js';
 import { createAgentStore } from './agent/store.js';
 import { createAgentRouter } from './agent/routes.js';
 import { createAgentKeysRouter } from './agent/keys-routes.js';
+import { createBachecaStore } from './bacheca/store.js';
+import { createBachecaRouter } from './bacheca/routes.js';
 
 app.use(museBotSyncMiddleware);
 
@@ -68,6 +70,9 @@ app.use(['/api/vehicles', '/vehicles'], vehicleRoutes);
 const agentStore = createAgentStore(pool);
 app.use('/api/agent', createAgentRouter({ store: agentStore }));
 app.use('/api/agent-keys', createAgentKeysRouter({ store: agentStore }));
+
+const bachecaStore = createBachecaStore(pool);
+app.use('/api/bacheca', createBachecaRouter({ store: bachecaStore }));
 
 
 // Serve static files from the React app
