@@ -7,6 +7,7 @@ import QuoteManager from '../components/Admin/QuoteManager';
 import ReviewManager from '../components/Admin/ReviewManager';
 import EventManager from '../components/Admin/EventManager';
 import AgentKeysManager from '../components/Admin/AgentKeysManager';
+import BachecaManager from '../components/Admin/BachecaManager';
 import { 
     Menu, 
     X, 
@@ -17,6 +18,7 @@ import {
     Star, 
     Settings, 
     KeyRound,
+    MessageSquare,
     Home, 
     LogOut,
     ChevronRight
@@ -30,6 +32,7 @@ const TABS = [
     { id: 'reviews', label: 'Recensioni', icon: Star, description: 'Approvazione e gestione recensioni clienti' },
     { id: 'settings', label: 'Impostazioni', icon: Settings, description: 'Configurazione generale del sito' },
     { id: 'api', label: 'API', icon: KeyRound, description: 'Chiavi API e permessi per agenti esterni' },
+    { id: 'bacheca', label: 'Bacheca', icon: MessageSquare, description: 'Partecipanti, chiavi e audit bacheca tra Muse' },
 ];
 
 const AdminDashboard = () => {
@@ -332,6 +335,7 @@ const AdminDashboard = () => {
             {activeTab === 'reviews' && <ReviewManager />}
             {activeTab === 'settings' && <SettingsManager />}
             {activeTab === 'api' && <AgentKeysManager />}
+            {activeTab === 'bacheca' && <BachecaManager />}
 
             {/* Modale di Conferma Logout */}
             {isLogoutModalOpen && (

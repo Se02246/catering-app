@@ -11,6 +11,18 @@ const getHeaders = () => {
     };
 };
 
+async function bachecaAdminRequest(path, options = {}, fallbackError = 'Errore nella richiesta Bacheca') {
+    const res = await fetch(`${API_URL}/bacheca/admin${path}`, {
+        ...options,
+        headers: getHeaders()
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error?.message || err?.error || fallbackError);
+    }
+    return res.json();
+}
+
 export const api = {
     // Auth
     login: async (username, password) => {
@@ -488,5 +500,57 @@ export const api = {
             throw new Error(err?.error?.message || err?.error || 'Errore nella revoca della chiave API');
         }
         return res.json();
-    }
+    },
+
+    // Bacheca tra Muse (Admin)
+    getBachecaSignalUrl: (signalToken) => {
+        const origin = (BASE_URL || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+        return `${origin}/api/bacheca/signal/${signalToken}`;
+    },
+
+    getBachecaParticipants: async () =>
+        bachecaAdminRequest('/participants', {}, 'Errore nel recupero dei partecipanti Bacheca'),
+
+    createBachecaParticipant: async (payload) =>
+        bachecaAdminRequest(
+            '/participants',
+            { method: 'POST', body: JSON.stringify(payload) },
+            'Errore nella creazione del partecipante Bacheca'
+        ),
+
+    toggleBachecaParticipant: async (id, active) =>
+        bachecaAdminRequest(
+            `/participants/${encodeURIComponent(id)}/toggle`,
+            {
+                method: 'POST',
+                body: JSON.stringify(active === undefined ? {} : { active })
+            },
+            'Errore nel cambio stato del partecipante Bacheca'
+        ),
+
+    getBachecaKeys: async (participantId) => {
+        const query = participantId ? `?participant_id=${encodeURIComponent(participantId)}` : '';
+        return bachecaAdminRequest(`/keys${query}`, {}, 'Errore nel recupero delle chiavi API Bacheca');
+    },
+
+    createBachecaKey: async (participantId, payload) =>
+        bachecaAdminRequest(
+            `/participants/${encodeURIComponent(participantId)}/keys`,
+            { method: 'POST', body: JSON.stringify(payload) },
+            'Errore nella generazione della chiave API Bacheca'
+        ),
+
+    revokeBachecaKey: async (keyId) =>
+        bachecaAdminRequest(
+            `/keys/${encodeURIComponent(keyId)}/revoke`,
+            { method: 'POST', body: JSON.stringify({}) },
+            'Errore nella revoca della chiave API Bacheca'
+        ),
+
+    getBachecaAudit: async (limit = 50) =>
+        bachecaAdminRequest(
+            `/audit?limit=${encodeURIComponent(limit)}`,
+            {},
+            'Errore nel recupero del registro audit Bacheca'
+        )
 };
