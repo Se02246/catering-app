@@ -124,7 +124,7 @@ function formatAuditDetail(entry) {
 const BachecaManager = () => {
     const [participants, setParticipants] = useState([]);
     const [keys, setKeys] = useState([]);
-    const [maxKeysPerParticipant, setMaxKeysPerParticipant] = useState(3);
+    const [maxKeysPerParticipant, setMaxKeysPerParticipant] = useState(4);
     const [auditEntries, setAuditEntries] = useState([]);
     const [auditLimit, setAuditLimit] = useState(50);
 
@@ -161,7 +161,7 @@ const BachecaManager = () => {
         const loadedParticipants = participantsRes?.data || [];
         setParticipants(loadedParticipants);
         setKeys(keysRes?.data || []);
-        setMaxKeysPerParticipant(keysRes?.max_active_keys_per_participant ?? 3);
+        setMaxKeysPerParticipant(keysRes?.max_active_keys_per_participant ?? 4);
         setAuditEntries(auditRes?.data || []);
         setSelectedParticipantId((prev) => {
             if (prev && loadedParticipants.some((p) => p.id === prev)) {

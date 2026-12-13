@@ -27,7 +27,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   maxBodyBytes: 65536,
   maxPayloadBytes: 16384,
   maxMessagesPerThread: 20,
-  maxActiveKeysPerParticipant: 3,
+  maxActiveKeysPerParticipant: 4,
 });
 
 /**

@@ -870,7 +870,7 @@ test('health, security headers, 404 JSON fallback e isolamento se tabelle PG 42P
   }
 });
 
-test('admin auth fail-closed 503, partecipanti e ciclo di vita chiavi (hash-only, max 3, revoca)', async () => {
+test('admin auth fail-closed 503, partecipanti e ciclo di vita chiavi (hash-only, max 4, revoca)', async () => {
   const adminToken = 'super-admin-token-test-999';
 
   // Fail-closed 503 se ADMIN_API_TOKEN assente
@@ -940,23 +940,30 @@ test('admin auth fail-closed 503, partecipanti e ciclo di vita chiavi (hash-only
     assert.equal(listKeys.status, 200);
     assert.equal(listKeys.json.data.length, 1);
     assert.equal(listKeys.json.data[0].key_hash, undefined);
+    assert.equal(listKeys.json.max_active_keys_per_participant, 4);
 
-    // Massimo 3 chiavi attive per partecipante -> 4a chiave 409
-    await apiJson(srv.baseUrl, 'POST', '/api/bacheca/admin/participants/nick/keys', adminToken, {
+    // Massimo 4 chiavi attive per partecipante -> 5a chiave 409
+    const key2 = await apiJson(srv.baseUrl, 'POST', '/api/bacheca/admin/participants/nick/keys', adminToken, {
       name: 'nick-2',
     });
-    await apiJson(srv.baseUrl, 'POST', '/api/bacheca/admin/participants/nick/keys', adminToken, {
+    assert.equal(key2.status, 201);
+    const key3 = await apiJson(srv.baseUrl, 'POST', '/api/bacheca/admin/participants/nick/keys', adminToken, {
       name: 'nick-3',
     });
-    const key4 = await apiJson(
+    assert.equal(key3.status, 201);
+    const key4 = await apiJson(srv.baseUrl, 'POST', '/api/bacheca/admin/participants/nick/keys', adminToken, {
+      name: 'nick-4',
+    });
+    assert.equal(key4.status, 201);
+    const key5 = await apiJson(
       srv.baseUrl,
       'POST',
       '/api/bacheca/admin/participants/nick/keys',
       adminToken,
-      { name: 'nick-4' }
+      { name: 'nick-5' }
     );
-    assert.equal(key4.status, 409);
-    assert.equal(key4.json.error.code, 'MAX_KEYS_REACHED');
+    assert.equal(key5.status, 409);
+    assert.equal(key5.json.error.code, 'MAX_KEYS_REACHED');
 
     // Toggle disattiva partecipante -> /me 401 e segnale 404; riattiva -> 200
     assert.equal((await apiJson(srv.baseUrl, 'GET', '/api/bacheca/me', rawKey)).status, 200);
