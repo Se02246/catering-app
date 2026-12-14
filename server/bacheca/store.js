@@ -265,6 +265,27 @@ const MESSAGE_COLUMNS = `
  * Nessuna query viene eseguita all'istanziazione (zero query allo startup).
  */
 export function createBachecaStore(pool) {
+  // Cache in memoria delle versioni segnale: il polling ogni 30s delle
+  // sentinelle non deve interrogare PostgreSQL, altrimenti il compute Neon
+  // non va mai in scale-to-zero (sospensione dopo 5 min senza query) e
+  // consuma CU-hours 24 ore su 24. La cache si popola alla prima lettura
+  // per token e si aggiorna dopo il commit di invio/risposta, gli unici
+  // punti che incrementano inbox_version. Al riavvio del server la prima
+  // lettura per partecipante ripopola la cache dal database.
+  // Presuppone una singola istanza del server (deployment Coolify attuale).
+  const signalCache = new Map(); // signal_token -> { participantId, version }
+
+  function cacheSignalVersion(signalToken, participantId, version) {
+    if (!signalToken) return;
+    signalCache.set(signalToken, { participantId, version: Number(version) });
+  }
+
+  function evictSignalVersion(participantId) {
+    for (const [token, entry] of signalCache) {
+      if (entry.participantId === participantId) signalCache.delete(token);
+    }
+  }
+
   return {
     async healthCheck() {
       await pool.query('SELECT 1 FROM bacheca_participants LIMIT 0');
@@ -331,15 +352,20 @@ export function createBachecaStore(pool) {
     },
 
     async getSignalVersionByToken(signalToken) {
+      const cached = signalCache.get(signalToken);
+      if (cached) return cached.version;
+
       const res = await pool.query(
-        `SELECT inbox_version
+        `SELECT id, inbox_version
          FROM bacheca_participants
          WHERE signal_token = $1 AND active = TRUE
          LIMIT 1`,
         [signalToken]
       );
       if (!res.rows[0]) return null;
-      return Number(res.rows[0].inbox_version);
+      const version = Number(res.rows[0].inbox_version);
+      cacheSignalVersion(signalToken, res.rows[0].id, version);
+      return version;
     },
 
     async listActiveParticipantsPublic() {
@@ -374,7 +400,7 @@ export function createBachecaStore(pool) {
 
     async createParticipant({ id, display_name, owner_name, signal_token, default_rules, nowIso }) {
       try {
-        return await withTransaction(pool, async (client) => {
+        const created = await withTransaction(pool, async (client) => {
           const pRes = await client.query(
             `INSERT INTO bacheca_participants (
               id, display_name, owner_name, signal_token, inbox_version, active, created_at
@@ -403,6 +429,8 @@ export function createBachecaStore(pool) {
 
           return mapParticipantRow(pRes.rows[0]);
         });
+        cacheSignalVersion(created.signal_token, created.id, created.inbox_version);
+        return created;
       } catch (err) {
         if (err && err.code === '23505') {
           throw new BachecaError(409, 'PARTICIPANT_EXISTS', `Participant "${id}" already exists`);
@@ -412,7 +440,7 @@ export function createBachecaStore(pool) {
     },
 
     async toggleParticipantActive(id, explicitActive, nowIso) {
-      return withTransaction(pool, async (client) => {
+      const updated = await withTransaction(pool, async (client) => {
         const res = await client.query(
           `UPDATE bacheca_participants
            SET active = COALESCE($2::boolean, NOT active)
@@ -434,6 +462,14 @@ export function createBachecaStore(pool) {
 
         return updated;
       });
+      if (updated) {
+        if (updated.active) {
+          cacheSignalVersion(updated.signal_token, updated.id, updated.inbox_version);
+        } else {
+          evictSignalVersion(updated.id);
+        }
+      }
+      return updated;
     },
 
     async listApiKeys({ participant_id } = {}) {
@@ -633,7 +669,8 @@ export function createBachecaStore(pool) {
       max_messages_per_thread,
       nowIso,
     }) {
-      return withTransaction(pool, async (client) => {
+      let pendingSignal = null;
+      const result = await withTransaction(pool, async (client) => {
         if (idempotency_key) {
           const replay = await lookupIdempotencyWithClient(client, {
             participant_id: sender_id,
@@ -709,10 +746,17 @@ export function createBachecaStore(pool) {
           ]
         );
 
-        await client.query(
-          'UPDATE bacheca_participants SET inbox_version = inbox_version + 1 WHERE id = $1',
+        const bumpRes = await client.query(
+          'UPDATE bacheca_participants SET inbox_version = inbox_version + 1 WHERE id = $1 RETURNING signal_token, inbox_version',
           [recipient_id]
         );
+        if (bumpRes.rows[0]) {
+          pendingSignal = {
+            signalToken: bumpRes.rows[0].signal_token,
+            participantId: recipient_id,
+            version: bumpRes.rows[0].inbox_version,
+          };
+        }
 
         await insertAudit(client, {
           actor_type: 'participant',
@@ -756,6 +800,10 @@ export function createBachecaStore(pool) {
 
         return { statusCode: 201, body: responseBody };
       });
+      if (pendingSignal) {
+        cacheSignalVersion(pendingSignal.signalToken, pendingSignal.participantId, pendingSignal.version);
+      }
+      return result;
     },
 
     async listInbox({ participant_id, statuses, kind, limit, offset }) {
@@ -880,7 +928,8 @@ export function createBachecaStore(pool) {
     }) {
       const nowIso = nowDate.toISOString();
 
-      return withTransaction(pool, async (client) => {
+      let pendingSignal = null;
+      const result = await withTransaction(pool, async (client) => {
         await expirePendingWithClient(client, nowIso);
 
         if (idempotency_key) {
@@ -995,10 +1044,17 @@ export function createBachecaStore(pool) {
           ]
         );
 
-        await client.query(
-          'UPDATE bacheca_participants SET inbox_version = inbox_version + 1 WHERE id = $1',
+        const bumpRes = await client.query(
+          'UPDATE bacheca_participants SET inbox_version = inbox_version + 1 WHERE id = $1 RETURNING signal_token, inbox_version',
           [target.sender_id]
         );
+        if (bumpRes.rows[0]) {
+          pendingSignal = {
+            signalToken: bumpRes.rows[0].signal_token,
+            participantId: target.sender_id,
+            version: bumpRes.rows[0].inbox_version,
+          };
+        }
 
         await insertAudit(client, {
           actor_type: 'participant',
@@ -1054,6 +1110,10 @@ export function createBachecaStore(pool) {
 
         return { statusCode: 201, body: bodyOut };
       });
+      if (pendingSignal) {
+        cacheSignalVersion(pendingSignal.signalToken, pendingSignal.participantId, pendingSignal.version);
+      }
+      return result;
     },
 
     async cancelMessage({ id, participant_id, nowIso }) {

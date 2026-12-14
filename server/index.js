@@ -20,14 +20,22 @@ app.use(cors({
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ limit: '25mb', extended: true }));
 
-// Test route
-app.get('/api/health', async (req, res) => {
+// Liveness: nessuna query al database. Se un health check (Coolify o
+// monitoraggio esterno) chiama questa rotta ogni pochi minuti e la rotta
+// interroga Neon, il compute non va mai in scale-to-zero (sospensione dopo
+// 5 minuti senza query) e consuma CU-hours 24 ore su 24 anche senza utenti.
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', message: 'Catering App Backend is running' });
+});
+
+// Verifica esplicita del database, da chiamare solo quando serve davvero
+// (non da health check periodici frequenti: sveglia il compute Neon).
+app.get('/api/health/db', async (req, res) => {
   try {
-    // Esegue una query minima per svegliare il database se è in pausa
     await pool.query('SELECT 1');
-    res.json({ status: 'ok', message: 'Catering App Backend and Database are running' });
+    res.json({ status: 'ok', message: 'Database connection is running' });
   } catch (error) {
-    console.error('Health check failed:', error);
+    console.error('Database health check failed:', error);
     res.status(500).json({ status: 'error', message: 'Database connection failed' });
   }
 });
