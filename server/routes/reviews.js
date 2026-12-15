@@ -1,16 +1,23 @@
 import express from 'express';
 import { pool } from '../db.js';
 import { sendReviewNotification, sendResponseNotification } from '../utils/email.js';
+import { attachAdminSession, requireAdminSession } from '../admin-auth/index.js';
 
 const router = express.Router();
 
-// Get all reviews
-router.get('/', async (req, res) => {
+// Get all reviews (Public; author_email exposed only to authenticated admins)
+router.get('/', attachAdminSession, async (req, res) => {
     try {
-        // We fetch author_email too, but frontend will handle hiding it for public view
-        // In a strictly secure setup, we would check for a valid token here
         const result = await pool.query('SELECT * FROM reviews ORDER BY created_at DESC');
-        res.json(result.rows);
+        const isAdmin = req.adminSession?.scope === 'full';
+        const rows = isAdmin
+            ? result.rows
+            : result.rows.map((row) => {
+                  const copy = { ...row };
+                  delete copy.author_email;
+                  return copy;
+              });
+        res.json(rows);
     } catch (err) {
         console.error('Error fetching reviews:', err);
         res.status(500).json({ error: 'Server error fetching reviews' });
@@ -46,8 +53,8 @@ router.post('/', async (req, res) => {
     }
 });
 
-// Delete a review
-router.delete('/:id', async (req, res) => {
+// Delete a review (Admin)
+router.delete('/:id', requireAdminSession, async (req, res) => {
     const { id } = req.params;
     try {
         await pool.query('DELETE FROM reviews WHERE id = $1', [id]);
@@ -58,8 +65,8 @@ router.delete('/:id', async (req, res) => {
     }
 });
 
-// Update a review (e.g. add a response)
-router.put('/:id', async (req, res) => {
+// Update a review (e.g. add a response) (Admin)
+router.put('/:id', requireAdminSession, async (req, res) => {
     const { id } = req.params;
     const { response } = req.body;
     

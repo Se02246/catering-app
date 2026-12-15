@@ -39,8 +39,18 @@ Applicazione web per la gestione di servizi di catering, preventivi personalizza
     ```
 
 ## Funzionalità
-- **Admin**: Login (`admin`/`admin`), Gestione Prodotti, Creazione Pacchetti.
+- **Admin**: Accesso sicuro con Passkey WebAuthn e codice monouso via email (sessioni cookie `HttpOnly`, CSRF, audit log), Gestione Prodotti, Creazione Pacchetti, Preventivi, Eventi, Recensioni, API Agent, Bacheca e Sicurezza.
 - **Cliente**: Visualizzazione Menu, Creazione Preventivo, Export PDF.
+
+## Sicurezza e Autenticazione Admin
+La documentazione completa per configurazione variabili ambiente (`ADMIN_EMAIL`, `ADMIN_AUTH_SECRET`, `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`, `ADMIN_LEGACY_LOGIN`), migrazione `migrations/admin_auth.sql`, primo accesso, recupero, inviti e revoche si trova in [docs/ADMIN_AUTH.md](docs/ADMIN_AUTH.md).
+
+### Test Backend
+```bash
+npm run test:admin-auth
+npm run test:agent
+npm run test:bacheca
+```
 
 ## Deployment (Vercel)
 Il progetto è configurato per il deployment su Vercel.

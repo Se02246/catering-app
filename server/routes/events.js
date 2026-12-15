@@ -1,5 +1,6 @@
 import express from 'express';
 import { pool } from '../db.js';
+import { requireAdminSession } from '../admin-auth/index.js';
 
 const router = express.Router();
 
@@ -142,8 +143,8 @@ router.get('/slug/:slug', async (req, res) => {
     }
 });
 
-// Create event
-router.post('/', async (req, res) => {
+// Create event (Admin)
+router.post('/', requireAdminSession, async (req, res) => {
     const {
         name, date_text, is_visible, hide_at,
         where_title, where_image_url, where_link, where_description,
@@ -231,8 +232,8 @@ router.post('/', async (req, res) => {
     }
 });
 
-// Reorder events
-router.put('/reorder', async (req, res) => {
+// Reorder events (Admin)
+router.put('/reorder', requireAdminSession, async (req, res) => {
     const { events } = req.body; // Array of { id, sort_order }
     if (!events || !Array.isArray(events)) {
         return res.status(400).json({ error: 'Invalid input' });
@@ -255,8 +256,8 @@ router.put('/reorder', async (req, res) => {
     }
 });
 
-// Update event
-router.put('/:id', async (req, res) => {
+// Update event (Admin)
+router.put('/:id', requireAdminSession, async (req, res) => {
     const { id } = req.params;
     const {
         name, date_text, is_visible, hide_at,
@@ -359,8 +360,8 @@ router.put('/:id', async (req, res) => {
     }
 });
 
-// Delete event
-router.delete('/:id', async (req, res) => {
+// Delete event (Admin)
+router.delete('/:id', requireAdminSession, async (req, res) => {
     const { id } = req.params;
     try {
         await pool.query('DELETE FROM events WHERE id = $1', [id]);

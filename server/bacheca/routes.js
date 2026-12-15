@@ -124,6 +124,7 @@ function formatPermissionsState(form, nowDate) {
 export function createBachecaRouter({
   store,
   adminToken,
+  authenticateAdminSession,
   config: configOverrides,
   now = Date.now,
 } = {}) {
@@ -215,7 +216,7 @@ export function createBachecaRouter({
 
   const adminRouter = express.Router();
 
-  adminRouter.use((req, res, next) => {
+  adminRouter.use(async (req, res, next) => {
     applyBachecaSecurityHeaders(res, { cacheControl: 'no-store' });
 
     try {
@@ -231,7 +232,43 @@ export function createBachecaRouter({
     }
 
     const expected = adminToken !== undefined ? adminToken : process.env.ADMIN_API_TOKEN;
-    if (!expected) {
+    const token = extractBearerToken(req);
+
+    // 1. Bearer token server-to-server: invariato fail-closed timing-safe
+    if (token) {
+      if (!expected) {
+        return sendBachecaError(
+          res,
+          503,
+          'ADMIN_TOKEN_NOT_CONFIGURED',
+          "Gestione bacheca non attiva: configura ADMIN_API_TOKEN nell'ambiente del server."
+        );
+      }
+      if (!timingSafeEqualStrings(token, expected)) {
+        return sendBachecaError(res, 401, 'UNAUTHORIZED', 'Autenticazione amministratore richiesta.');
+      }
+      return next();
+    }
+
+    // 2. Sessione cookie admin dal pannello web (con verifica CSRF su mutazioni)
+    if (typeof authenticateAdminSession === 'function') {
+      try {
+        const sessionAuth = await authenticateAdminSession(req, {
+          allowedScopes: ['full'],
+          checkCsrf: true,
+        });
+        if (sessionAuth.ok) {
+          return next();
+        }
+        if (sessionAuth.hasCookie) {
+          return sendBachecaError(res, sessionAuth.status, sessionAuth.code, sessionAuth.message);
+        }
+      } catch (err) {
+        return next(err);
+      }
+    }
+
+    if (!expected && typeof authenticateAdminSession !== 'function') {
       return sendBachecaError(
         res,
         503,
@@ -240,12 +277,7 @@ export function createBachecaRouter({
       );
     }
 
-    const token = extractBearerToken(req);
-    if (!token || !timingSafeEqualStrings(token, expected)) {
-      return sendBachecaError(res, 401, 'UNAUTHORIZED', 'Autenticazione amministratore richiesta.');
-    }
-
-    return next();
+    return sendBachecaError(res, 401, 'UNAUTHORIZED', 'Autenticazione amministratore richiesta.');
   });
 
   adminRouter.get('/participants', async (req, res, next) => {

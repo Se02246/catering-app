@@ -8,6 +8,8 @@ import ReviewManager from '../components/Admin/ReviewManager';
 import EventManager from '../components/Admin/EventManager';
 import AgentKeysManager from '../components/Admin/AgentKeysManager';
 import BachecaManager from '../components/Admin/BachecaManager';
+import SecurityManager from '../components/Admin/SecurityManager';
+import { useAdminAuth } from '../context/AdminAuthContext';
 import { 
     Menu, 
     X, 
@@ -19,6 +21,7 @@ import {
     Settings, 
     KeyRound,
     MessageSquare,
+    ShieldCheck,
     Home, 
     LogOut,
     ChevronRight
@@ -33,6 +36,7 @@ const TABS = [
     { id: 'settings', label: 'Impostazioni', icon: Settings, description: 'Configurazione generale del sito' },
     { id: 'api', label: 'API', icon: KeyRound, description: 'Chiavi API e permessi per agenti esterni' },
     { id: 'bacheca', label: 'Bacheca', icon: MessageSquare, description: 'Partecipanti, chiavi e audit bacheca tra Muse' },
+    { id: 'security', label: 'Sicurezza', icon: ShieldCheck, description: 'Passkey, amministratori, sessioni e audit accessi' },
 ];
 
 const AdminDashboard = () => {
@@ -43,14 +47,16 @@ const AdminDashboard = () => {
     const [autoOpenQuoteModal, setAutoOpenQuoteModal] = useState(false);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
     const searchId = queryParams.get('searchId') || '';
+    const { loading: authLoading, isFullAdmin, logout } = useAdminAuth();
 
     useEffect(() => {
-        const token = localStorage.getItem('token');
-        if (!token) {
-            navigate('/login');
+        if (!authLoading && !isFullAdmin) {
+            const currentPath = `${location.pathname}${location.search}`;
+            navigate(`/login?redirect=${encodeURIComponent(currentPath)}`, { replace: true });
         }
-    }, [navigate]);
+    }, [authLoading, isFullAdmin, location.pathname, location.search, navigate]);
 
     // Update active tab if URL query changes
     useEffect(() => {
@@ -92,6 +98,14 @@ const AdminDashboard = () => {
     };
 
     const currentTabObj = TABS.find(t => t.id === activeTab) || TABS[0];
+
+    if (authLoading || !isFullAdmin) {
+        return (
+            <div className="container" style={{ textAlign: 'center', padding: '5rem 1rem', color: 'var(--color-text-muted)' }}>
+                Verifica autenticazione amministratore in corso...
+            </div>
+        );
+    }
 
     return (
         <div className="container admin-dashboard" style={{ position: 'relative', minHeight: '100vh', paddingBottom: '3rem' }}>
@@ -336,6 +350,7 @@ const AdminDashboard = () => {
             {activeTab === 'settings' && <SettingsManager />}
             {activeTab === 'api' && <AgentKeysManager />}
             {activeTab === 'bacheca' && <BachecaManager />}
+            {activeTab === 'security' && <SecurityManager />}
 
             {/* Modale di Conferma Logout */}
             {isLogoutModalOpen && (
@@ -425,9 +440,14 @@ const AdminDashboard = () => {
                             <button
                                 type="button"
                                 className="btn btn-primary"
-                                onClick={() => {
-                                    localStorage.removeItem('token');
-                                    window.location.href = '/login';
+                                disabled={isLoggingOut}
+                                onClick={async () => {
+                                    setIsLoggingOut(true);
+                                    try {
+                                        await logout();
+                                    } finally {
+                                        navigate('/login', { replace: true });
+                                    }
                                 }}
                                 style={{
                                     padding: '0.65rem 1.25rem',

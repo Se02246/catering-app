@@ -1,5 +1,6 @@
 import express from 'express';
 import { pool } from '../db.js';
+import { requireAdminSession } from '../admin-auth/index.js';
 
 const router = express.Router();
 
@@ -16,8 +17,8 @@ router.get('/', async (req, res) => {
     }
 });
 
-// Add a product
-router.post('/', async (req, res) => {
+// Add a product (Admin)
+router.post('/', requireAdminSession, async (req, res) => {
     const { name, description, menu_description, price_per_kg, image_url, pieces_per_kg, min_order_quantity, order_increment, show_servings, servings_per_unit, is_visible, hide_at, images, is_gluten_free, is_lactose_free, is_vegetarian, is_vegan, is_traditional, is_savory, is_sweet, is_sold_by_piece, price_per_piece, hide_quantity, hide_unit_price, hide_in_menu, hide_from_quotes } = req.body;
     try {
         // Ensure images array is populated, fallback to image_url if needed
@@ -35,8 +36,8 @@ router.post('/', async (req, res) => {
     }
 });
 
-// Update a product
-router.put('/:id', async (req, res) => {
+// Update a product (Admin)
+router.put('/:id', requireAdminSession, async (req, res) => {
     const { id } = req.params;
     const { name, description, menu_description, price_per_kg, image_url, pieces_per_kg, min_order_quantity, order_increment, show_servings, servings_per_unit, is_visible, hide_at, allow_multiple, images, is_gluten_free, is_lactose_free, is_vegetarian, is_vegan, is_traditional, is_savory, is_sweet, is_sold_by_piece, price_per_piece, hide_quantity, hide_unit_price, hide_in_menu, hide_from_quotes } = req.body;
     try {
@@ -57,8 +58,8 @@ router.put('/:id', async (req, res) => {
     }
 });
 
-// Delete a product
-router.delete('/:id', async (req, res) => {
+// Delete a product (Admin)
+router.delete('/:id', requireAdminSession, async (req, res) => {
     const { id } = req.params;
     try {
         await pool.query('DELETE FROM products WHERE id = $1', [id]);
@@ -69,8 +70,8 @@ router.delete('/:id', async (req, res) => {
     }
 });
 
-// Recalculate all product prices by a percentage
-router.post('/recalculate', async (req, res) => {
+// Recalculate all product prices by a percentage (Admin)
+router.post('/recalculate', requireAdminSession, async (req, res) => {
     const { percentage } = req.body;
     if (percentage === undefined || isNaN(percentage)) {
         return res.status(400).json({ error: 'Invalid percentage value' });
@@ -90,8 +91,8 @@ router.post('/recalculate', async (req, res) => {
     }
 });
 
-// Batch update product prices
-router.post('/batch-update', async (req, res) => {
+// Batch update product prices (Admin)
+router.post('/batch-update', requireAdminSession, async (req, res) => {
     const { updates } = req.body; // Array of { id, price_per_kg, price_per_piece }
     if (!Array.isArray(updates)) {
         return res.status(400).json({ error: 'Invalid updates format' });

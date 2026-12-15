@@ -1,5 +1,6 @@
 import express from 'express';
 import { pool } from '../db.js';
+import { requireAdminSession } from '../admin-auth/index.js';
 
 const router = express.Router();
 
@@ -21,8 +22,8 @@ router.get('/:key', async (req, res) => {
     }
 });
 
-// Update a setting by key
-router.put('/:key', async (req, res) => {
+// Update a setting by key (Admin)
+router.put('/:key', requireAdminSession, async (req, res) => {
     const { key } = req.params;
     const { value } = req.body;
 

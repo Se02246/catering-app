@@ -1,8 +1,12 @@
 import express from 'express';
 import { pool } from '../db.js';
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { requireAdminSession } from '../admin-auth/index.js';
 
 const router = express.Router();
+
+// Tutte le rotte del garage veicoli sono ad uso esclusivo del pannello admin
+router.use(requireAdminSession);
 
 const configuredModel = process.env.GEMINI_MODEL;
 const DEFAULT_MODELS = [

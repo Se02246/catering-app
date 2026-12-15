@@ -13,6 +13,7 @@ import Catalog from './pages/Catalog';
 import { Lock } from 'lucide-react';
 import './styles/index.css';
 import { InstallPromptProvider } from './context/InstallPromptContext';
+import { AdminAuthProvider } from './context/AdminAuthContext';
 import ScrollToTopFab from './components/Common/ScrollToTopFab';
 
 function AppContent() {
@@ -66,9 +67,11 @@ function AppContent() {
 function App() {
   return (
     <Router>
-      <InstallPromptProvider>
-        <AppContent />
-      </InstallPromptProvider>
+      <AdminAuthProvider>
+        <InstallPromptProvider>
+          <AppContent />
+        </InstallPromptProvider>
+      </AdminAuthProvider>
     </Router>
   );
 }

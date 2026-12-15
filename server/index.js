@@ -5,17 +5,44 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { pool } from './db.js';
 
+import authRoutes from './routes/auth.js';
+import productRoutes from './routes/products.js';
+import cateringRoutes from './routes/caterings.js';
+import settingsRoutes from './routes/settings.js';
+import quoteRoutes from './routes/quotes.js';
+import reviewRoutes from './routes/reviews.js';
+import eventRoutes from './routes/events.js';
+import vehicleRoutes from './routes/vehicles.js';
+import { museBotSyncMiddleware } from './utils/museBotSync.js';
+import { createAgentStore } from './agent/store.js';
+import { createAgentRouter } from './agent/routes.js';
+import { createAgentKeysRouter } from './agent/keys-routes.js';
+import { createBachecaStore } from './bacheca/store.js';
+import { createBachecaRouter } from './bacheca/routes.js';
+import { authenticateAdminSession, requireAdminSession } from './admin-auth/index.js';
+import { isOriginAllowed, resolveAuthConfig } from './admin-auth/security.js';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const authCorsConfig = resolveAuthConfig();
 
-// Update allowed origins for Coolify deployment
+// Necessario dietro reverse proxy (Coolify / Nginx / Vercel) per IP reale e cookie Secure
+app.set('trust proxy', 1);
+
+// CORS con allowlist coerente con WEBAUTHN_ORIGIN / CORS_ALLOWED_ORIGINS (+ localhost in dev)
 app.use(cors({
-  origin: true, // In Coolify, usually we allow all during setup or handle via reverse proxy
+  origin(origin, callback) {
+    if (!origin) return callback(null, true);
+    if (isOriginAllowed(origin, authCorsConfig.allowedOrigins)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key']
+  allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-CSRF-Token']
 }));
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ limit: '25mb', extended: true }));
@@ -40,29 +67,17 @@ app.get('/api/health/db', async (req, res) => {
   }
 });
 
-app.get('/api/debug', (req, res) => {
+app.get('/api/debug', requireAdminSession, (req, res) => {
+  const safeHeaders = { ...req.headers };
+  delete safeHeaders.cookie;
+  delete safeHeaders.authorization;
   res.json({
     url: req.url,
     originalUrl: req.originalUrl,
     baseUrl: req.baseUrl,
-    headers: req.headers
+    headers: safeHeaders
   });
 });
-
-import authRoutes from './routes/auth.js';
-import productRoutes from './routes/products.js';
-import cateringRoutes from './routes/caterings.js';
-import settingsRoutes from './routes/settings.js';
-import quoteRoutes from './routes/quotes.js';
-import reviewRoutes from './routes/reviews.js';
-import eventRoutes from './routes/events.js';
-import vehicleRoutes from './routes/vehicles.js';
-import { museBotSyncMiddleware } from './utils/museBotSync.js';
-import { createAgentStore } from './agent/store.js';
-import { createAgentRouter } from './agent/routes.js';
-import { createAgentKeysRouter } from './agent/keys-routes.js';
-import { createBachecaStore } from './bacheca/store.js';
-import { createBachecaRouter } from './bacheca/routes.js';
 
 app.use(museBotSyncMiddleware);
 
@@ -77,10 +92,11 @@ app.use(['/api/vehicles', '/vehicles'], vehicleRoutes);
 
 const agentStore = createAgentStore(pool);
 app.use('/api/agent', createAgentRouter({ store: agentStore }));
-app.use('/api/agent-keys', createAgentKeysRouter({ store: agentStore }));
+app.use('/api/agent-keys', createAgentKeysRouter({ store: agentStore, authenticateAdminSession }));
 
 const bachecaStore = createBachecaStore(pool);
-app.use('/api/bacheca', createBachecaRouter({ store: bachecaStore }));
+app.use('/api/bacheca', createBachecaRouter({ store: bachecaStore, authenticateAdminSession }));
+
 
 
 // Serve static files from the React app

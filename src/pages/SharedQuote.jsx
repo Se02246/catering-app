@@ -7,10 +7,12 @@ import { useProducts } from '../hooks/useData';
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import { formatDateItalian } from '../utils/dateFormatting';
+import { useAdminAuth } from '../context/AdminAuthContext';
 
 const SharedQuote = ({ isMenuMode = false }) => {
     const { id, menuId } = useParams();
     const navigate = useNavigate();
+    const { isFullAdmin } = useAdminAuth();
     const { products } = useProducts();
     const [quote, setQuote] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -523,11 +525,10 @@ const SharedQuote = ({ isMenuMode = false }) => {
                             <div 
                                 style={{ textAlign: 'right', cursor: 'pointer' }} 
                                 onClick={() => {
-                                    const token = localStorage.getItem('token');
-                                    if (token) {
+                                    if (isFullAdmin) {
                                         navigate(`/admin?tab=quotes&searchId=${id}`);
                                     } else {
-                                        navigate(`/login?redirect=/admin?tab=quotes&searchId=${id}`);
+                                        navigate(`/login?redirect=${encodeURIComponent(`/admin?tab=quotes&searchId=${id}`)}`);
                                     }
                                 }}
                                 title="Gestisci questo preventivo (Amministratore)"

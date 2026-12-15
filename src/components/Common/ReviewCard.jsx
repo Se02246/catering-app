@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Star, ThumbsUp, ThumbsDown, Share2, Loader, X } from 'lucide-react';
 import { api } from '../../services/api';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { toBlob } from 'html-to-image';
 
 const ReviewCard = ({ review, layout = 'vertical' }) => {
@@ -15,16 +16,12 @@ const ReviewCard = ({ review, layout = 'vertical' }) => {
     const [isVoting, setIsVoting] = useState(false);
     
     // Admin Share States
-    const [isAdmin, setIsAdmin] = useState(false);
+    const { isFullAdmin: isAdmin } = useAdminAuth();
     const [isSharing, setIsSharing] = useState(false);
     const [showShareTemplate, setShowShareTemplate] = useState(false);
     const shareTemplateRef = useRef(null);
 
     useEffect(() => {
-        // Check for admin token
-        const token = localStorage.getItem('token');
-        setIsAdmin(!!token);
-
         // Check local storage for existing vote
         const storedVotes = JSON.parse(localStorage.getItem('reviewVotes') || '{}');
         if (storedVotes[id]) {

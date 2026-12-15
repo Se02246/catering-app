@@ -200,10 +200,16 @@ export function requireScope(scope) {
  * Il login admin restituisce quel token solo dopo la verifica password. Rate limit per IP +
  * Cache-Control: no-store.
  */
-export function createAdminAuthMiddleware({ expectedToken, rateLimitWindowMs = 60_000, rateLimitMax = 60, now = Date.now } = {}) {
+export function createAdminAuthMiddleware({
+  expectedToken,
+  authenticateAdminSession,
+  rateLimitWindowMs = 60_000,
+  rateLimitMax = 60,
+  now = Date.now,
+} = {}) {
   const limiter = createRateLimiter({ windowMs: rateLimitWindowMs, maxRequests: rateLimitMax, now });
 
-  return function adminAuthMiddleware(req, res, next) {
+  return async function adminAuthMiddleware(req, res, next) {
     res.setHeader('Cache-Control', 'no-store');
 
     const ipCheck = limiter.check(`admin:${getClientIp(req)}`);
@@ -214,14 +220,50 @@ export function createAdminAuthMiddleware({ expectedToken, rateLimitWindowMs = 6
 
     const token = extractBearerToken(req);
     const expected = expectedToken ?? process.env.ADMIN_API_TOKEN;
-    if (!expected) {
-      return sendError(res, 503, 'ADMIN_TOKEN_NOT_CONFIGURED', 'Gestione chiavi non attiva: configura ADMIN_API_TOKEN nell\'ambiente del server.');
+
+    // 1. Se viene inviato un Bearer token, applica sempre verifica timing-safe fail-closed
+    if (token) {
+      if (!expected) {
+        return sendError(
+          res,
+          503,
+          'ADMIN_TOKEN_NOT_CONFIGURED',
+          "Gestione chiavi non attiva: configura ADMIN_API_TOKEN nell'ambiente del server."
+        );
+      }
+      if (!timingSafeEqualStrings(token, expected)) {
+        return sendError(res, 401, 'UNAUTHORIZED', 'Autenticazione amministratore richiesta.');
+      }
+      return next();
     }
 
-    if (!token || !timingSafeEqualStrings(token, expected)) {
-      return sendError(res, 401, 'UNAUTHORIZED', 'Autenticazione amministratore richiesta.');
+    // 2. Senza Bearer token, supporta sessione admin cookie (con verifica CSRF su mutazioni)
+    if (typeof authenticateAdminSession === 'function') {
+      try {
+        const sessionAuth = await authenticateAdminSession(req, {
+          allowedScopes: ['full'],
+          checkCsrf: true,
+        });
+        if (sessionAuth.ok) {
+          return next();
+        }
+        if (sessionAuth.hasCookie) {
+          return sendError(res, sessionAuth.status, sessionAuth.code, sessionAuth.message);
+        }
+      } catch (err) {
+        return next(err);
+      }
     }
 
-    return next();
+    if (!expected && typeof authenticateAdminSession !== 'function') {
+      return sendError(
+        res,
+        503,
+        'ADMIN_TOKEN_NOT_CONFIGURED',
+        "Gestione chiavi non attiva: configura ADMIN_API_TOKEN nell'ambiente del server."
+      );
+    }
+
+    return sendError(res, 401, 'UNAUTHORIZED', 'Autenticazione amministratore richiesta.');
   };
 }

@@ -15,6 +15,7 @@ export const MAX_ACTIVE_KEYS = 10;
 export function createAgentKeysRouter({
   store,
   adminToken,
+  authenticateAdminSession,
   rateLimitWindowMs = 60_000,
   rateLimitMax = 60,
   now = Date.now,
@@ -24,6 +25,7 @@ export function createAgentKeysRouter({
   router.use(
     createAdminAuthMiddleware({
       expectedToken: adminToken,
+      authenticateAdminSession,
       rateLimitWindowMs,
       rateLimitMax,
       now,

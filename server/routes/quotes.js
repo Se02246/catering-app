@@ -1,6 +1,7 @@
 import express from 'express';
 import { pool } from '../db.js';
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { requireAdminSession } from '../admin-auth/index.js';
 
 const router = express.Router();
 
@@ -21,8 +22,8 @@ const MODEL_WATERFALL = configuredModel
 
 const genAI = new GoogleGenerativeAI(process.env.GOOGLE_GENERATIVE_AI_API_KEY || "");
 
-// Helper endpoint per ispezionare i modelli disponibili per la chiave API attuale
-router.get('/ai-models', async (req, res) => {
+// Helper endpoint per ispezionare i modelli disponibili per la chiave API attuale (Admin)
+router.get('/ai-models', requireAdminSession, async (req, res) => {
     try {
         const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
         if (!apiKey) {
@@ -317,7 +318,7 @@ function sanitizeQuoteItems(items) {
 }
 
 // Get all quotes (Admin list)
-router.get('/', async (req, res) => {
+router.get('/', requireAdminSession, async (req, res) => {
     try {
         const result = await pool.query(
             'SELECT * FROM quotes ORDER BY updated_at DESC NULLS LAST, created_at DESC NULLS LAST'
@@ -402,7 +403,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // Update an existing quote (Admin)
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireAdminSession, async (req, res) => {
     const { id } = req.params;
     const { items, total_price, is_gluten_free, is_lactose_free, is_vegetarian, is_vegan, is_traditional, notes, menu_notes, event_date, client_name } = req.body;
     try {
@@ -424,7 +425,7 @@ router.put('/:id', async (req, res) => {
 });
 
 // Delete a quote (Admin)
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireAdminSession, async (req, res) => {
     const { id } = req.params;
     try {
         const result = await pool.query('DELETE FROM quotes WHERE id = $1 RETURNING id', [id]);
@@ -438,8 +439,8 @@ router.delete('/:id', async (req, res) => {
     }
 });
 
-// Mark quote as synced with OrderMaster
-router.post('/:id/mark-synced', async (req, res) => {
+// Mark quote as synced with OrderMaster (Admin)
+router.post('/:id/mark-synced', requireAdminSession, async (req, res) => {
     const { id } = req.params;
     try {
         const result = await pool.query(
@@ -675,8 +676,8 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido nel seguente formato, senza m
     return { fuel_price: 2.00, consumption_km_l: 16.0 };
 }
 
-// Calculate delivery cost based on destination, vehicles count, vehicle model, travel time and fuel price
-router.post('/calculate-delivery', async (req, res) => {
+// Calculate delivery cost based on destination, vehicles count, vehicle model, travel time and fuel price (Admin)
+router.post('/calculate-delivery', requireAdminSession, async (req, res) => {
     try {
         const {
             destination,

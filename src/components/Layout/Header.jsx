@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Lock, Download, FileText, MessageCircle, ArrowLeft, MessageSquare, Star, MapPin, BookOpen } from 'lucide-react';
 import { useInstallPromptContext } from '../../context/InstallPromptContext';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { formatCustomText } from '../../utils/textFormatting';
 import { useSetting } from '../../hooks/useData';
 
@@ -14,7 +15,7 @@ const Header = ({ isReviewsPage = false }) => {
     
     const headerText = headerSetting?.value || " ";
     const showQuoteBuilder = !isQuoteSettingLoading && showQuoteSetting?.value !== 'false';
-    const isLoggedIn = !!localStorage.getItem('token');
+    const { isFullAdmin: isLoggedIn } = useAdminAuth();
 
     const scrollToQuote = () => {
         const performScroll = () => {
@@ -64,8 +65,7 @@ const Header = ({ isReviewsPage = false }) => {
             <div style={{ position: 'absolute', top: '1rem', right: '1rem', zIndex: 100 }}>
                 <div
                     onClick={() => {
-                        const token = localStorage.getItem('token');
-                        if (token) navigate('/admin');
+                        if (isLoggedIn) navigate('/admin');
                         else navigate('/login');
                     }}
                     style={{ 

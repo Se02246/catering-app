@@ -100,3 +100,87 @@ export const sendResponseNotification = async (review, response) => {
         console.error('Error sending response notification email:', error);
     }
 };
+
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+export const sendAdminLoginCodeEmail = async ({
+    to,
+    code,
+    expiresMinutes = 10,
+    purpose = 'login',
+    invitedByEmail = null,
+    frontendUrl = 'https://musecatering.ordermaster.it',
+}) => {
+    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+        console.warn('[AdminAuth Email] EMAIL_USER/EMAIL_PASS non configurati: impossibile inviare codice di accesso.');
+        return { sent: false, reason: 'email_not_configured' };
+    }
+
+    const isInvite = purpose === 'invite';
+    const subject = isInvite
+        ? 'Muse Catering - Invito accesso Amministratore'
+        : 'Muse Catering - Codice di accesso Amministratore';
+
+    const safeFrontendUrl = escapeHtml(String(frontendUrl || 'https://musecatering.ordermaster.it').replace(/\/+$/, ''));
+    const loginUrl = `${safeFrontendUrl}/login`;
+    const safeInvitedBy = invitedByEmail ? escapeHtml(invitedByEmail) : null;
+    const safeCode = escapeHtml(code);
+
+    const introText = isInvite
+        ? `Sei stato invitato ad accedere al pannello amministratore di Muse Catering${safeInvitedBy ? ` da ${safeInvitedBy}` : ''}.`
+        : 'Hai richiesto un codice di verifica per accedere al pannello amministratore di Muse Catering e configurare una Passkey.';
+
+    const mailOptions = {
+        from: process.env.EMAIL_USER,
+        to,
+        subject,
+        text: [
+            'Muse Catering - Accesso Amministratore',
+            '',
+            introText,
+            '',
+            `Il tuo codice monouso (valido ${expiresMinutes} minuti): ${code}`,
+            '',
+            `Vai su: ${loginUrl}`,
+            '',
+            'Se non hai richiesto questo codice, ignora questa email e non condividerlo con nessuno.',
+        ].join('\n'),
+        html: `
+            <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #eee; border-radius: 12px; background: #ffffff;">
+                <h1 style="color: #9b393d; font-size: 30px; text-align: center; margin: 0 0 12px 0;">Muse Catering</h1>
+                <h2 style="color: #2d2424; font-size: 18px; text-align: center; margin: 0 0 20px 0;">
+                    ${isInvite ? 'Invito Amministratore' : 'Codice di verifica monouso'}
+                </h2>
+                <p style="color: #444; line-height: 1.6; font-size: 15px;">${introText}</p>
+                <div style="background: #fdf6f6; border: 1px solid #f0d4d6; border-radius: 10px; padding: 20px; text-align: center; margin: 22px 0;">
+                    <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #7a4b4e; margin-bottom: 8px;">Codice a 6 cifre</div>
+                    <div style="font-family: monospace; font-size: 34px; font-weight: bold; letter-spacing: 8px; color: #9b393d;">${safeCode}</div>
+                    <div style="font-size: 12px; color: #666; margin-top: 10px;">Valido per ${expiresMinutes} minuti &middot; Monouso</div>
+                </div>
+                <div style="text-align: center; margin: 22px 0;">
+                    <a href="${loginUrl}" style="background-color: #9b393d; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Apri pagina di accesso</a>
+                </div>
+                <p style="color: #777; font-size: 12px; line-height: 1.5; border-top: 1px solid #eee; padding-top: 14px; margin-top: 20px;">
+                    Dopo la verifica del codice potrai registrare una Passkey sul tuo dispositivo per i futuri accessi.
+                    Se non hai richiesto tu questo codice, puoi ignorare questa email. Non condividere mai questo codice.
+                </p>
+            </div>
+        `,
+    };
+
+    try {
+        const info = await transporter.sendMail(mailOptions);
+        console.log('[AdminAuth Email] Admin login code email dispatched:', info.messageId);
+        return { sent: true, messageId: info.messageId };
+    } catch (error) {
+        console.error('[AdminAuth Email] Delivery failed:', error?.message || 'unknown SMTP error');
+        return { sent: false, reason: 'smtp_error' };
+    }
+};

@@ -1,5 +1,6 @@
 import express from 'express';
 import { pool } from '../db.js';
+import { requireAdminSession } from '../admin-auth/index.js';
 
 const router = express.Router();
 
@@ -57,8 +58,8 @@ router.get('/', async (req, res) => {
     }
 });
 
-// Reorder packages
-router.put('/reorder', async (req, res) => {
+// Reorder packages (Admin)
+router.put('/reorder', requireAdminSession, async (req, res) => {
     const { packages } = req.body; // Array of { id, sort_order }
 
     if (!packages || !Array.isArray(packages)) {
@@ -87,8 +88,8 @@ router.put('/reorder', async (req, res) => {
     }
 });
 
-// Create a new catering package
-router.post('/', async (req, res) => {
+// Create a new catering package (Admin)
+router.post('/', requireAdminSession, async (req, res) => {
     const { name, description, total_price, image_url, items, discount_percentage, images, is_gluten_free, is_lactose_free, is_vegetarian, is_vegan, is_traditional, is_visible, hide_at } = req.body;
     // items is an array of { product_id, quantity }
 
@@ -138,8 +139,8 @@ router.post('/', async (req, res) => {
     }
 });
 
-// Update a catering package
-router.put('/:id', async (req, res) => {
+// Update a catering package (Admin)
+router.put('/:id', requireAdminSession, async (req, res) => {
     const { id } = req.params;
     const { name, description, total_price, image_url, items, discount_percentage, images, is_gluten_free, is_lactose_free, is_vegetarian, is_vegan, is_traditional, is_visible, hide_at } = req.body;
 
@@ -197,8 +198,8 @@ router.put('/:id', async (req, res) => {
     }
 });
 
-// Delete a catering package
-router.delete('/:id', async (req, res) => {
+// Delete a catering package (Admin)
+router.delete('/:id', requireAdminSession, async (req, res) => {
     const { id } = req.params;
 
     const client = await pool.connect();
@@ -228,8 +229,8 @@ router.delete('/:id', async (req, res) => {
     }
 });
 
-// Recalculate all catering package prices by a percentage
-router.post('/recalculate', async (req, res) => {
+// Recalculate all catering package prices by a percentage (Admin)
+router.post('/recalculate', requireAdminSession, async (req, res) => {
     const { percentage } = req.body;
     if (percentage === undefined || isNaN(percentage)) {
         return res.status(400).json({ error: 'Invalid percentage value' });
@@ -249,8 +250,8 @@ router.post('/recalculate', async (req, res) => {
     }
 });
 
-// Batch update catering package prices
-router.post('/batch-update', async (req, res) => {
+// Batch update catering package prices (Admin)
+router.post('/batch-update', requireAdminSession, async (req, res) => {
     const { updates } = req.body; // Array of { id, total_price }
     if (!Array.isArray(updates)) {
         return res.status(400).json({ error: 'Invalid updates format' });
