@@ -19,6 +19,8 @@ import { createAgentRouter } from './agent/routes.js';
 import { createAgentKeysRouter } from './agent/keys-routes.js';
 import { createBachecaStore } from './bacheca/store.js';
 import { createBachecaRouter } from './bacheca/routes.js';
+import { createBambuWatcher, resolveBambuConfig } from './bambu/watcher.js';
+import { createBambuRouter } from './bambu/routes.js';
 import { authenticateAdminSession, requireAdminSession } from './admin-auth/index.js';
 import { isOriginAllowed, resolveAuthConfig } from './admin-auth/security.js';
 
@@ -97,6 +99,14 @@ app.use('/api/agent-keys', createAgentKeysRouter({ store: agentStore, authentica
 const bachecaStore = createBachecaStore(pool);
 app.use('/api/bacheca', createBachecaRouter({ store: bachecaStore, authenticateAdminSession }));
 
+// Watcher Bambu (sola lettura): no-op se BAMBU_WATCHER_ENABLED non è true
+// o mancano token/uid/seriale. Vedi docs/BAMBU_WATCHER.md.
+const bambuWatcher = createBambuWatcher({
+  config: resolveBambuConfig(process.env),
+  bachecaStore,
+});
+app.use('/api/bambu', createBambuRouter({ watcher: bambuWatcher, bachecaStore }));
+bambuWatcher.start();
 
 
 // Serve static files from the React app
