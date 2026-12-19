@@ -21,6 +21,7 @@ questo (rischio ban per cicli di connessione, vedi sotto).
 | `BAMBU_SERIAL` | seriale della stampante (A1) | |
 | `BAMBU_BACHECA_RECIPIENT_ID` | opzionale, default `muse-seba` | Destinatario eventi in bacheca |
 | `BAMBU_BACHECA_SENDER_ID` | opzionale, default = destinatario | Mittente: deve essere un partecipante bacheca esistente (FK). Default messaggio a sé stesso da `muse-seba` |
+| `BAMBU_EVENTS_ENABLED` | opzionale, `false` = niente avvisi bacheca | Kill-switch eventi: watcher e stato restano attivi, solo le notifiche si fermano (serve restart) |
 
 Senza una delle prime quattro il watcher non parte e l'app resta intatta
 (fail-closed). Il token si ottiene con il login con codice email
@@ -34,9 +35,14 @@ Transizioni a `FINISH` / `FAILED` / `PAUSE` e HMS nuovi rilevanti →
 messaggio bacheca `kind=notification`, categoria `info.stampa_3d`,
 testo italiano breve con job e percentuale, payload strutturato
 `{source, event, serial, gcode_state, percent, eta, job}`. Scadenza 24h,
-chiave di idempotenza per transizione/job/minuto (niente duplicati dopo
-riavvio). Il falso HMS "ugello coperto" (attr 50338304, code 131073) è
-filtrato. Il primo stato osservato dopo avvio/riconnessione non genera
+chiave di idempotenza stabile per evento/job/stato/HMS/occurrence,
+senza componente temporale. Dedup forte (fix spam 2026-12-19, 47+
+duplicati): stesso HMS+job+stato = un solo avviso anche se l'HMS
+sparisce dai delta e ricompare con timestamp nuovo a cicli di ~1
+minuto; si ri-arma solo dopo 10 minuti di assenza continua (transizioni
+di stato: 2 minuti in un altro stato). HMS ignorati del tutto: falso
+"ugello coperto" (attr 50338304, code 131073) e HMS_0500-0500-0001-0031
+Bambu Studio incompatibile (attr 83887360, code 65585, non bloccante). Il primo stato osservato dopo avvio/riconnessione non genera
 eventi. Se bacheca/DB non è disponibile l'errore viene loggato e il
 watcher continua.
 

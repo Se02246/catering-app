@@ -219,3 +219,111 @@ test('GET /status: 401 senza auth, 200 con chiave bacheca valida', async () => {
     assert.equal(body.printer.percent, 63);
   });
 });
+
+// ------------------------------------------- regressione spam 2026-12-19
+
+test('spam HMS: sparisce/ricompare con timestamp nuovo 50 volte = 1 evento', () => {
+  const detector = createEventDetector();
+  const t0 = Date.UTC(2026, 11, 19, 10, 0, 0);
+  const mk = (hms, t) => summaryOf(
+    { print: { gcode_state: 'FINISH', subtask_name: 'stampini', mc_percent: 100, hms } }, t);
+  let events = [];
+  events.push(...detector.observe(mk([], t0), t0));
+  for (let i = 0; i < 50; i++) {
+    const t = t0 + (i + 1) * 60_000;
+    // ciclo reale: HMS presente con timestamp nuovo, poi assente
+    events.push(...detector.observe(mk([{ attr: 111, code: 222, timestamp: t / 1000 }], t), t));
+    events.push(...detector.observe(mk([], t + 30_000), t + 30_000));
+  }
+  assert.equal(events.length, 1);
+  assert.equal(events[0].occurrence, 1);
+});
+
+test('HMS Studio incompatibile 83887360/65585 filtrato del tutto', () => {
+  const detector = createEventDetector();
+  const t0 = Date.UTC(2026, 11, 19, 10, 0, 0);
+  const mk = (hms, t) => summaryOf(
+    { print: { gcode_state: 'FINISH', subtask_name: 'stampini', hms } }, t);
+  assert.deepEqual(detector.observe(mk([], t0), t0), []);
+  for (let i = 0; i < 50; i++) {
+    const t = t0 + (i + 1) * 60_000;
+    assert.deepEqual(detector.observe(
+      mk([{ attr: 83887360, code: 65585, timestamp: t / 1000 }], t), t), []);
+    assert.deepEqual(detector.observe(mk([], t + 30_000), t + 30_000), []);
+  }
+});
+
+test('HMS nuovo diverso = 1 evento; sparito a lungo e ricomparso = nuovo', () => {
+  const detector = createEventDetector();
+  const t0 = Date.UTC(2026, 11, 19, 10, 0, 0);
+  const mk = (hms, t) => summaryOf(
+    { print: { gcode_state: 'RUNNING', subtask_name: 'job', hms } }, t);
+  detector.observe(mk([], t0), t0);
+  const first = detector.observe(mk([{ attr: 1, code: 2 }], t0 + 60_000), t0 + 60_000);
+  assert.equal(first.length, 1);
+  const other = detector.observe(
+    mk([{ attr: 1, code: 2 }, { attr: 3, code: 4 }], t0 + 120_000), t0 + 120_000);
+  assert.equal(other.length, 1);
+  assert.equal(other[0].hms.attr, 3);
+  // assenza sostenuta > 10 minuti, poi ricompare: evento nuovo, occurrence 2
+  detector.observe(mk([], t0 + 180_000), t0 + 180_000);
+  detector.observe(mk([], t0 + 180_000 + 11 * 60_000), t0 + 180_000 + 11 * 60_000);
+  const again = detector.observe(
+    mk([{ attr: 1, code: 2 }], t0 + 180_000 + 12 * 60_000), t0 + 180_000 + 12 * 60_000);
+  assert.equal(again.length, 1);
+  assert.equal(again[0].occurrence, 2);
+});
+
+test('FINISH ripetuto/oscillante = 1 evento; nuovo job = nuovo evento', () => {
+  const detector = createEventDetector();
+  const t0 = Date.UTC(2026, 11, 19, 10, 0, 0);
+  const mk = (gcode_state, job, t) => summaryOf(
+    { print: { gcode_state, subtask_name: job } }, t);
+  detector.observe(mk('RUNNING', 'job1', t0), t0);
+  let events = [];
+  for (let i = 0; i < 20; i++) {
+    const t = t0 + (i + 1) * 60_000;
+    events.push(...detector.observe(mk('FINISH', 'job1', t), t));
+    events.push(...detector.observe(mk('IDLE', 'job1', t + 30_000), t + 30_000));
+  }
+  assert.equal(events.filter((e) => e.type === 'print_finish').length, 1);
+  const t = t0 + 30 * 60_000;
+  detector.observe(mk('RUNNING', 'job2', t), t);
+  const second = detector.observe(mk('FINISH', 'job2', t + 60_000), t + 60_000);
+  assert.equal(second.length, 1);
+  assert.equal(second[0].type, 'print_finish');
+});
+
+test('watcher: chiave idempotenza stabile nel tempo, kill-switch eventi', async () => {
+  const sent = [];
+  const bachecaStore = { async sendMessage(m) { sent.push(m); return { statusCode: 201, body: {} }; } };
+  let clock = Date.UTC(2026, 11, 19, 10, 0, 0);
+  const config = resolveBambuConfig({
+    BAMBU_WATCHER_ENABLED: 'true', BAMBU_ACCESS_TOKEN: 'x', BAMBU_UID: '1', BAMBU_SERIAL: SERIAL,
+  });
+  const watcher = createBambuWatcher({
+    config, bachecaStore, logger: { log() {}, error() {} }, now: () => clock,
+  });
+  const ev = {
+    type: 'hms', occurrence: 1,
+    summary: { job: 'stampini', gcode_state: 'FINISH', percent: 100, eta: null },
+    hms: { attr: 111, code: 222, timestamp: 1 },
+  };
+  await watcher._notifyBacheca(ev);
+  clock += 5 * 60_000; // 5 minuti dopo: stessa chiave, niente duplicato
+  await watcher._notifyBacheca({ ...ev, hms: { attr: 111, code: 222, timestamp: 999 } });
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].idempotency_key, sent[1].idempotency_key);
+  assert.equal(sent[0].request_hash, sent[1].request_hash);
+  assert.equal(sent[0].payload.hms.timestamp, undefined);
+
+  const off = createBambuWatcher({
+    config: resolveBambuConfig({
+      BAMBU_WATCHER_ENABLED: 'true', BAMBU_ACCESS_TOKEN: 'x', BAMBU_UID: '1',
+      BAMBU_SERIAL: SERIAL, BAMBU_EVENTS_ENABLED: 'false',
+    }),
+    bachecaStore, logger: { log() {}, error() {} },
+  });
+  await off._notifyBacheca(ev);
+  assert.equal(sent.length, 2); // kill-switch: nessun invio
+});

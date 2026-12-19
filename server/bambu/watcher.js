@@ -11,9 +11,12 @@
 //
 // Eventi (FINISH/FAILED/PAUSE, HMS nuovi rilevanti) -> messaggio bacheca
 // kind=notification, categoria info.stampa_3d, indirizzato a muse-seba
-// tramite lo store bacheca esistente. Il falso HMS "ugello coperto"
-// (attr 50338304, code 131073) viene filtrato: compare a ogni stampa e
-// Sebastiano lo risolve con "risolto, continua".
+// tramite lo store bacheca esistente. HMS ignorati del tutto: falso
+// "ugello coperto" (attr 50338304, code 131073, compare a ogni stampa) e
+// HMS_0500-0500-0001-0031 (attr 83887360, code 65585, Bambu Studio
+// incompatibile, non bloccante, già noto). Dedup eventi: stesso
+// job/stato/HMS = un solo avviso anche se l'HMS sparisce e ricompare
+// nei delta a raffica (spam 2026-12-19: 47+ duplicati in bacheca).
 //
 // Rischio ban Bambu: >50 connessioni MQTT concorrenti o cicli
 // connect/disconnect circa ogni minuto. Qui: una connessione persistente,
@@ -27,6 +30,15 @@ export const MQTT_HOST = 'us.mqtt.bambulab.com';
 export const MQTT_PORT = 8883;
 export const KEEPALIVE_SECONDS = 30;
 export const FALSE_NOZZLE_HMS = Object.freeze({ attr: 50338304, code: 131073 });
+export const STUDIO_INCOMPATIBLE_HMS = Object.freeze({ attr: 83887360, code: 65585 });
+export const IGNORED_HMS = Object.freeze([FALSE_NOZZLE_HMS, STUDIO_INCOMPATIBLE_HMS]);
+// Un HMS già notificato si ri-arma solo se resta assente dai report per
+// almeno questo tempo: i delta A1 lo fanno sparire/ricomparire a cicli
+// di ~1 minuto con timestamp nuovo, e quello non è un nuovo evento.
+export const HMS_REARM_ABSENT_MS = 10 * 60_000;
+// Idem per le transizioni di stato: FINISH/PAUSE che oscillano con un
+// altro stato per pochi secondi non ri-emettono.
+export const STATE_REARM_ABSENT_MS = 2 * 60_000;
 export const EVENT_CATEGORY = 'info.stampa_3d';
 export const DEFAULT_RECIPIENT_ID = 'muse-seba';
 
@@ -37,6 +49,9 @@ export function resolveBambuConfig(env = process.env) {
   const accessToken = String(env.BAMBU_ACCESS_TOKEN ?? '').trim();
   const uid = String(env.BAMBU_UID ?? '').trim();
   const serial = String(env.BAMBU_SERIAL ?? '').trim();
+  // Kill-switch eventi: BAMBU_EVENTS_ENABLED=false ferma gli avvisi in
+  // bacheca senza spegnere il watcher (stato sempre leggibile).
+  const eventsEnabled = String(env.BAMBU_EVENTS_ENABLED ?? '').trim().toLowerCase() !== 'false';
   const recipientId = String(env.BAMBU_BACHECA_RECIPIENT_ID ?? '').trim() || DEFAULT_RECIPIENT_ID;
   const senderId = String(env.BAMBU_BACHECA_SENDER_ID ?? '').trim() || recipientId;
   const configured = Boolean(accessToken && uid && serial);
@@ -44,6 +59,7 @@ export function resolveBambuConfig(env = process.env) {
     enabled: enabled && configured,
     requested: enabled,
     configured,
+    eventsEnabled,
     accessToken,
     uid,
     serial,
@@ -111,6 +127,10 @@ export function isFalseNozzleHms(hms) {
   return hms?.attr === FALSE_NOZZLE_HMS.attr && hms?.code === FALSE_NOZZLE_HMS.code;
 }
 
+export function isIgnoredHms(hms) {
+  return IGNORED_HMS.some((i) => hms?.attr === i.attr && hms?.code === i.code);
+}
+
 function hmsKey(hms) {
   return `${hms?.attr}:${hms?.code}`;
 }
@@ -120,39 +140,102 @@ function hmsKey(hms) {
 const EVENT_STATES = new Set(['FINISH', 'FAILED', 'PAUSE']);
 
 /**
- * Rileva transizioni ed HMS nuovi da uno stream di summary.
- * Il primo stato osservato non genera eventi (niente spam all'avvio o
- * dopo una riconnessione con stato già noto). HMS già presenti alla
- * prima osservazione sono considerati noti.
+ * Rileva transizioni ed HMS nuovi da uno stream di summary, con dedup
+ * forte anti-spam (incidente 2026-12-19):
+ * - Il primo stato osservato non genera eventi; HMS e stato evento già
+ *   presenti sono marcati come già notificati.
+ * - Stesso HMS (attr+code) + stesso job + stesso gcode_state = un solo
+ *   evento, anche se l'HMS sparisce dai delta e ricompare con timestamp
+ *   nuovo a cicli di ~1 minuto. Si ri-arma solo dopo assenza continua
+ *   >= HMS_REARM_ABSENT_MS, oppure con job/stato diversi.
+ * - Transizioni FINISH/FAILED/PAUSE: una sola per job+stato; si
+ *   ri-armano solo dopo STATE_REARM_ABSENT_MS in un altro stato.
+ * - Ogni evento porta `occurrence` (1, 2, ... per la stessa chiave):
+ *   la chiave di idempotenza bacheca è stabile per i duplicati e
+ *   cambia solo per un evento genuinamente nuovo.
+ * Il tempo si legge da summary.updated_at (ISO) o dal secondo argomento.
  */
 export function createEventDetector() {
   let prevState = null;
   let seenFirst = false;
-  let prevHms = new Set();
+  // chiave -> { occurrence, absentSinceMs|null }
+  const notifiedHms = new Map();
+  const notifiedStates = new Map();
+
+  const jobKey = (summary) => summary.job ?? '';
+  const hmsEventKey = (summary, hms) =>
+    `${jobKey(summary)}|${summary.gcode_state ?? ''}|${hmsKey(hms)}`;
+  const stateEventKey = (summary) => `${jobKey(summary)}|${summary.gcode_state ?? ''}`;
+
+  function rearm(map, presentKeys, nowMs, absentMs) {
+    for (const [key, entry] of map) {
+      if (presentKeys.has(key)) {
+        entry.absentSinceMs = null;
+      } else if (entry.absentSinceMs === null) {
+        entry.absentSinceMs = nowMs;
+      } else if (nowMs - entry.absentSinceMs >= absentMs) {
+        // Assenza sostenuta: la prossima comparsa è un evento nuovo,
+        // ma l'occurrence continua a crescere per l'idempotenza.
+        entry.armed = true;
+      }
+    }
+  }
 
   return {
-    /** Ritorna array di eventi {type, summary, hms?}. */
-    observe(summary) {
+    /** Ritorna array di eventi {type, summary, hms?, occurrence}. */
+    observe(summary, nowMsArg) {
+      const nowMs = Number.isFinite(nowMsArg)
+        ? nowMsArg
+        : (Date.parse(summary.updated_at ?? '') || Date.now());
       const events = [];
-      const hmsNow = new Set((summary.hms ?? []).map(hmsKey));
+      const relevantHms = (summary.hms ?? []).filter((h) => !isIgnoredHms(h));
+      const hmsKeysNow = new Set(relevantHms.map((h) => hmsEventKey(summary, h)));
+
       if (!seenFirst) {
         seenFirst = true;
         prevState = summary.gcode_state;
-        prevHms = hmsNow;
+        for (const key of hmsKeysNow) {
+          notifiedHms.set(key, { occurrence: 1, absentSinceMs: null, armed: false });
+        }
+        if (EVENT_STATES.has(summary.gcode_state)) {
+          notifiedStates.set(stateEventKey(summary),
+            { occurrence: 1, absentSinceMs: null, armed: false });
+        }
         return events;
       }
+
+      rearm(notifiedHms, hmsKeysNow, nowMs, HMS_REARM_ABSENT_MS);
+      const stateKeysNow = EVENT_STATES.has(summary.gcode_state)
+        ? new Set([stateEventKey(summary)])
+        : new Set();
+      rearm(notifiedStates, stateKeysNow, nowMs, STATE_REARM_ABSENT_MS);
+
       if (summary.gcode_state !== prevState) {
         if (prevState !== null && EVENT_STATES.has(summary.gcode_state)) {
-          events.push({ type: `print_${summary.gcode_state.toLowerCase()}`, summary });
+          const key = stateEventKey(summary);
+          const entry = notifiedStates.get(key);
+          if (!entry || entry.armed) {
+            const occurrence = (entry?.occurrence ?? 0) + 1;
+            notifiedStates.set(key, { occurrence, absentSinceMs: null, armed: false });
+            events.push({
+              type: `print_${summary.gcode_state.toLowerCase()}`,
+              summary,
+              occurrence,
+            });
+          }
         }
         prevState = summary.gcode_state;
       }
-      for (const hms of summary.hms ?? []) {
-        if (!prevHms.has(hmsKey(hms)) && !isFalseNozzleHms(hms)) {
-          events.push({ type: 'hms', summary, hms });
+
+      for (const hms of relevantHms) {
+        const key = hmsEventKey(summary, hms);
+        const entry = notifiedHms.get(key);
+        if (!entry || entry.armed) {
+          const occurrence = (entry?.occurrence ?? 0) + 1;
+          notifiedHms.set(key, { occurrence, absentSinceMs: null, armed: false });
+          events.push({ type: 'hms', summary, hms, occurrence });
         }
       }
-      prevHms = hmsNow;
       return events;
     },
   };
@@ -453,14 +536,24 @@ export function createBambuWatcher({
 
   async function notifyBacheca(event) {
     if (!bachecaStore) return;
+    if (config.eventsEnabled === false) return; // kill-switch BAMBU_EVENTS_ENABLED=false
     const body = formatEventMessage(event);
     const nowDate = new Date(now());
-    // Idempotenza: stessa transizione/job/minuto non duplica il messaggio
-    // nemmeno dopo un riavvio del processo a cavallo dell'evento.
-    const bucket = Math.floor(now() / 60_000);
+    // Idempotenza STABILE, senza componente temporale: stesso
+    // evento/job/stato/HMS/occurrence non duplica mai (la vecchia chiave
+    // con bucket al minuto lasciava passare un duplicato al minuto,
+    // spam 2026-12-19). L'occurrence cresce solo per eventi genuini
+    // dopo ri-armo del detector.
     const idempotencyKey = `bambu-${event.type}-${crypto
       .createHash('sha256')
-      .update(`${config.serial}|${event.type}|${event.summary.job ?? ''}|${bucket}`)
+      .update([
+        config.serial,
+        event.type,
+        event.summary.job ?? '',
+        event.summary.gcode_state ?? '',
+        event.hms ? `${event.hms.attr}:${event.hms.code}` : '',
+        event.occurrence ?? 1,
+      ].join('|'))
       .digest('hex')
       .slice(0, 24)}`;
     const payload = {
@@ -471,7 +564,10 @@ export function createBambuWatcher({
       percent: event.summary.percent,
       eta: event.summary.eta,
       job: event.summary.job,
-      ...(event.hms ? { hms: event.hms } : {}),
+      // HMS senza timestamp: il payload deve essere stabile, altrimenti
+      // stessa chiave di idempotenza + hash diverso = 409 in bacheca.
+      ...(event.hms ? { hms: { attr: event.hms.attr, code: event.hms.code } } : {}),
+      occurrence: event.occurrence ?? 1,
     };
     try {
       await bachecaStore.sendMessage({
@@ -485,7 +581,13 @@ export function createBambuWatcher({
         explicit_thread_id: null,
         idempotency_key: idempotencyKey,
         endpoint: 'POST /api/bacheca/messages (bambu-watcher)',
-        request_hash: crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
+        // Hash su campi stabili (niente percent/eta): un duplicato deve
+        // risultare idempotente, non un conflitto 409.
+        request_hash: crypto.createHash('sha256').update(JSON.stringify({
+          event: payload.event, serial: payload.serial, job: payload.job,
+          gcode_state: payload.gcode_state, hms: payload.hms ?? null,
+          occurrence: payload.occurrence,
+        })).digest('hex'),
         max_messages_per_thread: 100,
         nowIso: nowDate.toISOString(),
       });
